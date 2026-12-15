@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, watch, nextTick, onMounted, onBeforeUnmount } from "vue";
-import { renderMarkdown, renderCode } from "../markdown";
+import { renderMarkdown } from "../markdown";
 import { renderDiagram } from "../mermaid-runtime";
 import { theme } from "../theme";
 import DiagramLightbox from "./DiagramLightbox.vue";
@@ -14,6 +14,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (event: "navigate", path: string): void;
+  (event: "rendered", path: string): void;
 }>();
 
 const container = ref<HTMLElement | null>(null);
@@ -52,7 +53,13 @@ function onClick(event: MouseEvent) {
   const href = anchor.getAttribute("href");
   if (!href) return;
 
-  if (href.startsWith("#")) return;
+  // The URL hash holds the open file, so in-page links can't be left to the
+  // browser: it would replace the file path with the bare heading id.
+  if (href.startsWith("#")) {
+    event.preventDefault();
+    emit("navigate", props.basePath + href);
+    return;
+  }
 
   const isExternal = /^[a-z]+:\/\//i.test(href) || href.startsWith("mailto:");
   if (isExternal) {
@@ -119,12 +126,12 @@ async function renderMermaid() {
 }
 
 async function rerender() {
-  html.value = props.basePath.toLowerCase().endsWith(".json")
-    ? await renderCode(props.source, "json")
-    : await renderMarkdown(props.source);
+  const path = props.basePath;
+  html.value = await renderMarkdown(props.source);
   await nextTick();
   await renderMermaid();
   hydrateGrafiq();
+  emit("rendered", path);
 }
 
 onMounted(rerender);

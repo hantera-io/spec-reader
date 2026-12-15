@@ -1,11 +1,12 @@
 import { ref, watch } from "vue";
+import { readPreference, savePreference } from "./preferences";
 
 export type Theme = "light" | "dark";
 
 const STORAGE_KEY = "spec-reader-theme";
 
 function initialTheme(): Theme {
-  const stored = localStorage.getItem(STORAGE_KEY);
+  const stored = readPreference(STORAGE_KEY);
   if (stored === "light" || stored === "dark") return stored;
   return window.matchMedia("(prefers-color-scheme: dark)").matches
     ? "dark"
@@ -22,7 +23,7 @@ apply(theme.value);
 
 watch(theme, (value) => {
   apply(value);
-  localStorage.setItem(STORAGE_KEY, value);
+  savePreference(STORAGE_KEY, value);
 });
 
 export function toggleTheme() {

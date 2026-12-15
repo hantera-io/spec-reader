@@ -33,7 +33,7 @@ sr specs/egresses.md    # single-file mode
 
 - **No path** → the current directory in folder mode.
 - **A directory** → folder mode with a file tree on the left.
-- **A `.md` or `.json` file** → single-file mode, just that document.
+- **A `.md`, `.json` or `.xml` file** → single-file mode, just that document.
 
 The browser opens automatically. Edit any markdown file and the view updates
 live.
@@ -41,15 +41,17 @@ live.
 ## Features
 
 - **Light/dark theme** — follows your OS preference, with a toggle that persists
-  to `localStorage`.
+  across sessions.
 - **Markdown** — headings with anchor links, tables, blockquotes, task lists.
 - **Mermaid** — ` ```mermaid ` fenced blocks render as diagrams using the **ELK**
   layout engine by default, re-theming with the app. Click a diagram to open
   it full screen with zoom (wheel or +/−) and drag-to-pan; close with ✕ or
   Esc.
 
-- **JSON files** — `.json` files appear in the tree and open as
-  syntax-highlighted source.
+- **JSON and XML files** — `.json` and `.xml` files appear in the tree and open
+  as syntax-highlighted source filling the whole reading pane.
+- **File header** — the open file's name and absolute path stay visible above
+  the document.
 - **Syntax highlighting** — powered by [Shiki](https://shiki.style). Common
   languages are bundled, plus the Filtrera grammar for ` ```filtrera ` blocks.
 - **In-app navigation** — relative `.md` links resolve and navigate without a
@@ -57,6 +59,9 @@ live.
   shareable and refresh-safe.
 - **Hot reload** — file changes push over Vite's websocket; the tree refreshes
   on add/remove, the current document refreshes on change.
+- **Resizable sidebar** — drag the divider to resize, double-click it to reset.
+  Width and theme are remembered in cookies, which (unlike `localStorage`) are
+  shared between spec-readers running on different ports.
 - **Collapsed tree** — folders start collapsed and the tree auto-expands to
   reveal the open document. Expansion is remembered per content root in
   `sessionStorage`, so two spec-readers on different folders never share tree

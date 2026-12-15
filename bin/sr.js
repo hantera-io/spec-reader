@@ -5,6 +5,7 @@ import { statSync } from "node:fs";
 import { createServer } from "vite";
 import open from "open";
 import defineSpecReaderConfig from "../vite.config.js";
+import { isSupported } from "../server/content-plugin.js";
 
 const packageDir = dirname(dirname(fileURLToPath(import.meta.url)));
 
@@ -21,8 +22,8 @@ function resolveTarget() {
   }
 
   if (stats.isFile()) {
-    if (!/\.(md|json)$/i.test(target)) {
-      console.error(`spec-reader: not a markdown or JSON file:${target}`);
+    if (!isSupported(target)) {
+      console.error(`spec-reader: not a markdown, JSON or XML file: ${target}`);
       process.exit(1);
     }
     return { target, mode: "file", contentRoot: dirname(target) };

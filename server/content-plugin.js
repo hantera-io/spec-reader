@@ -11,9 +11,8 @@ const IGNORED_DIRS = new Set([
   "obj",
 ]);
 
-function isSupported(name) {
-  const lower = name.toLowerCase();
-  return lower.endsWith(".md") || lower.endsWith(".json");
+export function isSupported(name) {
+  return /\.(md|json|xml)$/i.test(name);
 }
 
 function toPosix(p) {
@@ -84,6 +83,8 @@ export function contentPlugin({ target, mode, contentRoot }) {
           // Absolute posix path of the content root. Used by the frontend to
           // scope persisted UI state (e.g. tree expansion) per root folder.
           rootPath: toPosix(root),
+          // Lets the frontend display absolute paths in the native format.
+          pathSeparator: sep,
           file: mode === "file" ? toPosix(relative(root, resolve(target))) : null,
         });
       });

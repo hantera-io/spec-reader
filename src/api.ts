@@ -5,6 +5,8 @@ export interface AppConfig {
   rootName: string;
   /** Absolute posix path of the content root; scopes persisted UI state. */
   rootPath: string;
+  /** Native path separator of the machine serving the files. */
+  pathSeparator: string;
   file: string | null;
 }
 
