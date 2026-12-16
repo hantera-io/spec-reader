@@ -87,6 +87,30 @@ async function getMarkdownIt(): Promise<MarkdownIt> {
     })
     .use(grafiq);
 
+  // Task lists: items starting with `[ ]`, `[]` or `[x]` get a read-only
+  // checkbox. Runs before inline parsing so the marker is never seen as a link.
+  md.core.ruler.after("block", "task_lists", (state) => {
+    for (let i = state.tokens.length - 1; i >= 2; i--) {
+      const [item, paragraph, inline] = state.tokens.slice(i - 2, i + 1);
+      if (
+        item.type !== "list_item_open" ||
+        paragraph.type !== "paragraph_open" ||
+        inline.type !== "inline"
+      ) {
+        continue;
+      }
+      const marker = inline.content.match(/^\[([ xX]?)\](?:\s+|$)/);
+      if (!marker) continue;
+
+      inline.content = inline.content.slice(marker[0].length);
+      item.attrJoin("class", "task-list-item");
+      const checkbox = new state.Token("html_inline", "", 0);
+      const checked = marker[1].trim() ? " checked" : "";
+      checkbox.content = `<input type="checkbox" disabled${checked}> `;
+      state.tokens.splice(i, 0, checkbox);
+    }
+  });
+
   // Tag rendered blocks with the source line they start on, so search results
   // can scroll to a line. Fences are tagged in their render rule below, since
   // highlighted output ignores token attributes.
