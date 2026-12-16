@@ -3,9 +3,11 @@ import { ref, onMounted, computed, nextTick, provide } from "vue";
 import FileTree from "./components/FileTree.vue";
 import MarkdownView from "./components/MarkdownView.vue";
 import SourceView from "./components/SourceView.vue";
+import SidebarSearch from "./components/SidebarSearch.vue";
 import SidebarResizer from "./components/SidebarResizer.vue";
 import { sidebarWidth } from "./sidebar";
 import { sourceLanguage } from "./file-types";
+import { revealLine } from "./reveal-line";
 import { theme, toggleTheme } from "./theme";
 import {
   fetchConfig,
@@ -77,6 +79,13 @@ function anchorFromHash(): string | null {
 
 // Heading to scroll to once the document being loaded has rendered.
 let pendingAnchor: string | null = null;
+// Source line to reveal once the file it belongs to has rendered.
+let pendingLine: { path: string; line: number } | null = null;
+
+function showLine(line: number) {
+  const root = document.querySelector(".content-scroll");
+  if (root) revealLine(root, line);
+}
 
 function scrollToAnchor(anchor: string | null) {
   if (anchor) {
@@ -87,8 +96,10 @@ function scrollToAnchor(anchor: string | null) {
 }
 
 function onRendered(path: string) {
-  if (path !== currentPath.value || !pendingAnchor) return;
-  scrollToAnchor(pendingAnchor);
+  if (path !== currentPath.value) return;
+  if (pendingLine?.path === path) showLine(pendingLine.line);
+  else if (pendingAnchor) scrollToAnchor(pendingAnchor);
+  pendingLine = null;
   pendingAnchor = null;
 }
 
@@ -120,7 +131,19 @@ function navigateTo(target: string) {
 }
 
 function onSelect(path: string) {
+  pendingLine = null;
   navigateTo(path);
+}
+
+function openResult(path: string, line: number | null) {
+  if (line === null) {
+    onSelect(path);
+  } else if (path === currentPath.value && !error.value) {
+    showLine(line);
+  } else {
+    pendingLine = { path, line };
+    navigateTo(path);
+  }
 }
 
 async function refreshTree() {
@@ -180,13 +203,15 @@ onMounted(async () => {
       <div class="sidebar-header">
         <span class="sidebar-title">{{ config?.rootName }}</span>
       </div>
-      <div class="sidebar-tree">
-        <FileTree
-          :nodes="tree"
-          :active-path="currentPath"
-          @select="onSelect"
-        />
-      </div>
+      <SidebarSearch @open="openResult">
+        <div class="sidebar-tree">
+          <FileTree
+            :nodes="tree"
+            :active-path="currentPath"
+            @select="onSelect"
+          />
+        </div>
+      </SidebarSearch>
     </aside>
     <SidebarResizer v-if="isFolderMode" />
 
@@ -211,7 +236,12 @@ onMounted(async () => {
         <div v-else-if="!currentPath" class="empty-state">
           No markdown, JSON or XML files found.
         </div>
-        <SourceView v-else-if="language" :source="source" :language="language" />
+        <SourceView
+          v-else-if="language"
+          :source="source"
+          :language="language"
+          @rendered="onRendered(currentPath)"
+        />
         <div v-else class="content-inner">
           <MarkdownView
             :source="source"

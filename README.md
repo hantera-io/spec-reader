@@ -59,6 +59,9 @@ live.
   shareable and refresh-safe.
 - **Hot reload** — file changes push over Vite's websocket; the tree refreshes
   on add/remove, the current document refreshes on change.
+- **Search** — press Ctrl+K (⌘K on macOS) to search file names and contents
+  across the folder. Use the arrow keys and Enter to jump to a match, Esc to
+  get the tree back.
 - **Resizable sidebar** — drag the divider to resize, double-click it to reset.
   Width and theme are remembered in cookies, which (unlike `localStorage`) are
   shared between spec-readers running on different ports.

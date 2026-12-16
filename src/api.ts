@@ -36,3 +36,18 @@ export async function fetchFile(path: string): Promise<string> {
   const body = await res.json();
   return body.content;
 }
+
+export interface SearchResponse {
+  results: {
+    path: string;
+    matches: { line: number; text: string }[];
+  }[];
+  /** True when some matches were left out to keep the list manageable. */
+  truncated: boolean;
+}
+
+export async function searchFiles(query: string): Promise<SearchResponse> {
+  const res = await fetch(`/api/search?q=${encodeURIComponent(query)}`);
+  if (!res.ok) throw new Error("Search failed");
+  return res.json();
+}

@@ -62,6 +62,70 @@ async function buildTree(dir, root) {
   return nodes;
 }
 
+const MAX_MATCHES_PER_FILE = 10;
+const MAX_MATCHES = 200;
+const SNIPPET_LEAD = 30;
+const SNIPPET_LENGTH = 200;
+
+function listFiles(nodes) {
+  return nodes.flatMap((n) => (n.type === "dir" ? listFiles(n.children) : [n]));
+}
+
+// Cuts a line down to a snippet that has the match near its start.
+function snippet(line, at) {
+  const indent = line.length - line.trimStart().length;
+  const start = at - indent > SNIPPET_LEAD ? at - SNIPPET_LEAD : indent;
+  const text = line.slice(start, start + SNIPPET_LENGTH).trimEnd();
+  return start > indent ? `…${text}` : text;
+}
+
+// Case-insensitive text search over file names and contents. Files whose name
+// matches come first, otherwise the order is the same as in the tree.
+async function search(root, query) {
+  const needle = query.toLowerCase();
+  const files = listFiles(await buildTree(root, root)).map((file) => ({
+    path: file.path,
+    nameMatches: file.name.toLowerCase().includes(needle),
+  }));
+  files.sort((a, b) => Number(b.nameMatches) - Number(a.nameMatches));
+
+  const results = [];
+  let total = 0;
+  let truncated = false;
+
+  for (const { path, nameMatches } of files) {
+    if (total >= MAX_MATCHES) {
+      truncated = true;
+      break;
+    }
+
+    let content;
+    try {
+      content = await readFile(join(root, path), "utf8");
+    } catch {
+      continue; // Removed or unreadable since the tree was built.
+    }
+
+    const matches = [];
+    for (const [index, line] of content.split(/\r?\n/).entries()) {
+      const at = line.toLowerCase().indexOf(needle);
+      if (at < 0) continue;
+      if (matches.length === MAX_MATCHES_PER_FILE) {
+        truncated = true;
+        break;
+      }
+      matches.push({ line: index + 1, text: snippet(line, at) });
+    }
+
+    if (nameMatches || matches.length > 0) {
+      results.push({ path, matches });
+      total += matches.length;
+    }
+  }
+
+  return { results, truncated };
+}
+
 function sendJson(res, status, body) {
   const payload = JSON.stringify(body);
   res.statusCode = status;
@@ -93,6 +157,20 @@ export function contentPlugin({ target, mode, contentRoot }) {
         try {
           const tree = await buildTree(root, root);
           sendJson(res, 200, { tree });
+        } catch (error) {
+          sendJson(res, 500, { error: String(error) });
+        }
+      });
+
+      server.middlewares.use("/api/search", async (req, res) => {
+        try {
+          const url = new URL(req.url, "http://localhost");
+          const query = (url.searchParams.get("q") ?? "").trim();
+          sendJson(
+            res,
+            200,
+            query ? await search(root, query) : { results: [], truncated: false },
+          );
         } catch (error) {
           sendJson(res, 500, { error: String(error) });
         }

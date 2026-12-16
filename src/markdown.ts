@@ -87,6 +87,17 @@ async function getMarkdownIt(): Promise<MarkdownIt> {
     })
     .use(grafiq);
 
+  // Tag rendered blocks with the source line they start on, so search results
+  // can scroll to a line. Fences are tagged in their render rule below, since
+  // highlighted output ignores token attributes.
+  md.core.ruler.push("source_lines", (state) => {
+    for (const token of state.tokens) {
+      if (token.map && token.type !== "inline" && token.type !== "fence") {
+        token.attrSet("data-line", String(token.map[0] + 1));
+      }
+    }
+  });
+
   // Mermaid fences must render as a bare `<div class="mermaid">` host, without
   // the `<pre><code class="language-mermaid">` wrapper the default fence rule
   // puts around non-`<pre>` highlight output — that wrapper double-frames the
@@ -98,10 +109,12 @@ async function getMarkdownIt(): Promise<MarkdownIt> {
   md.renderer.rules.fence = (tokens, idx, options, env, self) => {
     const token = tokens[idx];
     const language = (token.info || "").trim().split(/\s+/)[0].toLowerCase();
-    if (language === "mermaid") {
-      return `<div class="mermaid">${escapeHtml(token.content)}</div>\n`;
-    }
-    return previousFence(tokens, idx, options, env, self);
+    const html =
+      language === "mermaid"
+        ? `<div class="mermaid">${escapeHtml(token.content)}</div>\n`
+        : previousFence(tokens, idx, options, env, self);
+    if (!token.map) return html;
+    return html.replace(/^\s*<\w+/, `$& data-line="${token.map[0] + 1}"`);
   };
 
   return md;
