@@ -87,6 +87,41 @@ async function getMarkdownIt(): Promise<MarkdownIt> {
     })
     .use(grafiq);
 
+  // Task lists: items starting with `[ ]`, `[]` or `[x]` get a read-only
+  // checkbox. Runs before inline parsing so the marker is never seen as a link.
+  md.core.ruler.after("block", "task_lists", (state) => {
+    for (let i = state.tokens.length - 1; i >= 2; i--) {
+      const [item, paragraph, inline] = state.tokens.slice(i - 2, i + 1);
+      if (
+        item.type !== "list_item_open" ||
+        paragraph.type !== "paragraph_open" ||
+        inline.type !== "inline"
+      ) {
+        continue;
+      }
+      const marker = inline.content.match(/^\[([ xX]?)\](?:\s+|$)/);
+      if (!marker) continue;
+
+      inline.content = inline.content.slice(marker[0].length);
+      item.attrJoin("class", "task-list-item");
+      const checkbox = new state.Token("html_inline", "", 0);
+      const checked = marker[1].trim() ? " checked" : "";
+      checkbox.content = `<input type="checkbox" disabled${checked}> `;
+      state.tokens.splice(i, 0, checkbox);
+    }
+  });
+
+  // Tag rendered blocks with the source line they start on, so search results
+  // can scroll to a line. Fences are tagged in their render rule below, since
+  // highlighted output ignores token attributes.
+  md.core.ruler.push("source_lines", (state) => {
+    for (const token of state.tokens) {
+      if (token.map && token.type !== "inline" && token.type !== "fence") {
+        token.attrSet("data-line", String(token.map[0] + 1));
+      }
+    }
+  });
+
   // Mermaid fences must render as a bare `<div class="mermaid">` host, without
   // the `<pre><code class="language-mermaid">` wrapper the default fence rule
   // puts around non-`<pre>` highlight output — that wrapper double-frames the
@@ -98,10 +133,12 @@ async function getMarkdownIt(): Promise<MarkdownIt> {
   md.renderer.rules.fence = (tokens, idx, options, env, self) => {
     const token = tokens[idx];
     const language = (token.info || "").trim().split(/\s+/)[0].toLowerCase();
-    if (language === "mermaid") {
-      return `<div class="mermaid">${escapeHtml(token.content)}</div>\n`;
-    }
-    return previousFence(tokens, idx, options, env, self);
+    const html =
+      language === "mermaid"
+        ? `<div class="mermaid">${escapeHtml(token.content)}</div>\n`
+        : previousFence(tokens, idx, options, env, self);
+    if (!token.map) return html;
+    return html.replace(/^\s*<\w+/, `$& data-line="${token.map[0] + 1}"`);
   };
 
   return md;
@@ -113,8 +150,8 @@ export async function renderMarkdown(source: string): Promise<string> {
 }
 
 /**
- * Renders a non-markdown source file (e.g. `.json`) as one highlighted code
- * block, using the same Shiki themes as markdown fences.
+ * Renders a non-markdown source file (e.g. `.json`, `.xml`) as one highlighted
+ * code block, using the same Shiki themes as markdown fences.
  */
 export async function renderCode(source: string, lang: string): Promise<string> {
   const highlighter = await getHighlighter();

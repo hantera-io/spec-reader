@@ -5,6 +5,8 @@ export interface AppConfig {
   rootName: string;
   /** Absolute posix path of the content root; scopes persisted UI state. */
   rootPath: string;
+  /** Native path separator of the machine serving the files. */
+  pathSeparator: string;
   file: string | null;
 }
 
@@ -33,4 +35,19 @@ export async function fetchFile(path: string): Promise<string> {
   if (!res.ok) throw new Error(`Failed to load file: ${path}`);
   const body = await res.json();
   return body.content;
+}
+
+export interface SearchResponse {
+  results: {
+    path: string;
+    matches: { line: number; text: string }[];
+  }[];
+  /** True when some matches were left out to keep the list manageable. */
+  truncated: boolean;
+}
+
+export async function searchFiles(query: string): Promise<SearchResponse> {
+  const res = await fetch(`/api/search?q=${encodeURIComponent(query)}`);
+  if (!res.ok) throw new Error("Search failed");
+  return res.json();
 }

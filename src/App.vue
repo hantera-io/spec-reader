@@ -2,6 +2,12 @@
 import { ref, onMounted, computed, nextTick, provide } from "vue";
 import FileTree from "./components/FileTree.vue";
 import MarkdownView from "./components/MarkdownView.vue";
+import SourceView from "./components/SourceView.vue";
+import SidebarSearch from "./components/SidebarSearch.vue";
+import SidebarResizer from "./components/SidebarResizer.vue";
+import { sidebarWidth } from "./sidebar";
+import { sourceLanguage } from "./file-types";
+import { revealLine } from "./reveal-line";
 import { theme, toggleTheme } from "./theme";
 import {
   fetchConfig,
@@ -24,6 +30,21 @@ provide(TREE_EXPANSION, expansion);
 
 const isFolderMode = computed(() => config.value?.mode === "folder");
 
+const language = computed(() =>
+  currentPath.value ? sourceLanguage(currentPath.value) : null,
+);
+
+const fileName = computed(() => currentPath.value?.split("/").pop() ?? "");
+
+const absolutePath = computed(() => {
+  if (!config.value || !currentPath.value) return "";
+  const { rootPath, pathSeparator } = config.value;
+  return `${rootPath.replace(/\/$/, "")}/${currentPath.value}`.replaceAll(
+    "/",
+    pathSeparator,
+  );
+});
+
 function firstFile(nodes: TreeNode[]): string | null {
   for (const node of nodes) {
     if (node.type === "file") return node.path;
@@ -35,30 +56,67 @@ function firstFile(nodes: TreeNode[]): string | null {
   return null;
 }
 
-function pathFromHash(): string | null {
+function decodedHash(): string {
   const hash = window.location.hash.slice(1);
+  try {
+    return decodeURIComponent(hash);
+  } catch {
+    return hash;
+  }
+}
+
+function pathFromHash(): string | null {
+  const hash = decodedHash();
   if (!hash) return null;
   return hash.split("@")[0] || null;
 }
 
 function anchorFromHash(): string | null {
-  const hash = window.location.hash.slice(1);
+  const hash = decodedHash();
   const at = hash.indexOf("@");
   return at >= 0 ? hash.slice(at + 1) : null;
 }
 
-async function load(path: string, anchor?: string | null) {
+// Heading to scroll to once the document being loaded has rendered.
+let pendingAnchor: string | null = null;
+// Source line to reveal once the file it belongs to has rendered.
+let pendingLine: { path: string; line: number } | null = null;
+
+function showLine(line: number) {
+  const root = document.querySelector(".content-scroll");
+  if (root) revealLine(root, line);
+}
+
+function scrollToAnchor(anchor: string | null) {
+  if (anchor) {
+    document.getElementById(anchor)?.scrollIntoView();
+  } else {
+    document.querySelector(".content-scroll")?.scrollTo({ top: 0, left: 0 });
+  }
+}
+
+function onRendered(path: string) {
+  if (path !== currentPath.value) return;
+  if (pendingLine?.path === path) showLine(pendingLine.line);
+  else if (pendingAnchor) scrollToAnchor(pendingAnchor);
+  pendingLine = null;
+  pendingAnchor = null;
+}
+
+async function load(path: string, anchor: string | null = null) {
+  if (path === currentPath.value && !error.value) {
+    scrollToAnchor(anchor);
+    return;
+  }
+
   try {
     error.value = null;
     source.value = await fetchFile(path);
     currentPath.value = path;
+    pendingAnchor = anchor;
     expansion.revealPath(path);
     await nextTick();
-    if (anchor) {
-      document.getElementById(anchor)?.scrollIntoView();
-    } else {
-      document.querySelector(".content")?.scrollTo({ top: 0 });
-    }
+    scrollToAnchor(null);
   } catch (e) {
     error.value = String(e);
   }
@@ -66,12 +124,26 @@ async function load(path: string, anchor?: string | null) {
 
 function navigateTo(target: string) {
   const [path, anchor] = target.split("#");
+  const before = window.location.hash;
   window.location.hash = anchor ? `${path}@${anchor}` : path;
-  load(path, anchor);
+  // A changed hash is loaded by the hashchange listener.
+  if (window.location.hash === before) load(path, anchorFromHash());
 }
 
 function onSelect(path: string) {
+  pendingLine = null;
   navigateTo(path);
+}
+
+function openResult(path: string, line: number | null) {
+  if (line === null) {
+    onSelect(path);
+  } else if (path === currentPath.value && !error.value) {
+    showLine(line);
+  } else {
+    pendingLine = { path, line };
+    navigateTo(path);
+  }
 }
 
 async function refreshTree() {
@@ -95,16 +167,17 @@ onMounted(async () => {
     // spec-reader instances on different folders never share state.
     expansion.init(cfg.rootPath);
     await refreshTree();
-    const initial = pathFromHash() ?? firstFile(tree.value);
-    if (initial) await load(initial, anchorFromHash());
-  } else if (cfg.file) {
-    await load(cfg.file);
   }
 
+  const defaultPath = cfg.file ?? firstFile(tree.value);
+
   window.addEventListener("hashchange", () => {
-    const path = pathFromHash();
-    if (path && path !== currentPath.value) load(path, anchorFromHash());
+    const path = pathFromHash() ?? defaultPath;
+    if (path) load(path, anchorFromHash());
   });
+
+  const initial = pathFromHash() ?? defaultPath;
+  if (initial) await load(initial, anchorFromHash());
 
   if (import.meta.hot) {
     import.meta.hot.on("spec-reader:change", async (data: { kind: string; path: string }) => {
@@ -122,21 +195,34 @@ onMounted(async () => {
 
 <template>
   <div class="layout">
-    <aside v-if="isFolderMode" class="sidebar">
+    <aside
+      v-if="isFolderMode"
+      class="sidebar"
+      :style="{ width: `${sidebarWidth}px` }"
+    >
       <div class="sidebar-header">
         <span class="sidebar-title">{{ config?.rootName }}</span>
       </div>
-      <div class="sidebar-tree">
-        <FileTree
-          :nodes="tree"
-          :active-path="currentPath"
-          @select="onSelect"
-        />
-      </div>
+      <SidebarSearch @open="openResult">
+        <div class="sidebar-tree">
+          <FileTree
+            :nodes="tree"
+            :active-path="currentPath"
+            @select="onSelect"
+          />
+        </div>
+      </SidebarSearch>
     </aside>
+    <SidebarResizer v-if="isFolderMode" />
 
     <main class="content">
-      <div class="content-topbar">
+      <header class="content-header">
+        <div class="content-file">
+          <div class="content-file-name">{{ fileName }}</div>
+          <div class="content-file-path" :title="absolutePath">
+            {{ absolutePath }}
+          </div>
+        </div>
         <button
           class="theme-toggle"
           :title="theme === 'dark' ? 'Switch to light' : 'Switch to dark'"
@@ -144,18 +230,26 @@ onMounted(async () => {
         >
           {{ theme === "dark" ? "☀" : "☾" }}
         </button>
-      </div>
-      <div class="content-inner">
+      </header>
+      <div class="content-scroll">
         <div v-if="error" class="error-state">{{ error }}</div>
         <div v-else-if="!currentPath" class="empty-state">
-          No markdown or JSON files found.
+          No markdown, JSON or XML files found.
         </div>
-        <MarkdownView
-          v-else
+        <SourceView
+          v-else-if="language"
           :source="source"
-          :base-path="currentPath"
-          @navigate="navigateTo"
+          :language="language"
+          @rendered="onRendered(currentPath)"
         />
+        <div v-else class="content-inner">
+          <MarkdownView
+            :source="source"
+            :base-path="currentPath"
+            @navigate="navigateTo"
+            @rendered="onRendered"
+          />
+        </div>
       </div>
     </main>
   </div>
